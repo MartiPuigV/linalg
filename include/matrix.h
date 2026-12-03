@@ -16,9 +16,12 @@ typedef struct {
 } Matrix;
 
 #define NULL_MATRIX (Matrix){ 0, 0, NULL }
-#define EPSILON 1e-6
+#define ABS(x) (x < 0 ? -x : x)
+#define EPSILON (1e-6)
 
 /* Functions */
+
+/* Init */
 
 Matrix mx_zero_init(size_t rows, size_t cols) {
     // Returns a 0 matrix of given dimensions
@@ -53,14 +56,18 @@ void mx_free(Matrix m) {
     if (!m.entries) return;
 
     for (size_t r = 0; r < m.rows; ++r) {
-        free(m.entries[r]);
+        if (m.entries[r]) free(m.entries[r]);
     }
 
     free(m.entries);
 }
 
 void mx_clear(Matrix m) {
-    return;
+    if (!m.rows || !m.cols) return;
+
+    for (size_t r = 0; r < m.rows; ++r) {
+        memset(m.entries[r], 0, m.cols * sizeof(float));
+    }
 }
 
 Matrix mx_copy(Matrix m) {
@@ -68,6 +75,8 @@ Matrix mx_copy(Matrix m) {
 
     return mx_init(m.rows, m.cols, m.entries);
 }
+
+/* Entries */
 
 void mx_set(Matrix m, size_t row, size_t col, float value) {
     // Sets given indexed entry to given value
@@ -104,12 +113,64 @@ void mx_fill(Matrix m, float** values) {
     }
 }
 
+Matrix mx_identity(size_t size) {
+    // Returns a new identity matrix of given size
+
+    if (!size) return NULL_MATRIX;
+
+    Matrix id = mx_zero_init(size, size);
+
+    for (size_t i = 0; i < size; ++i) {
+        id.entries[i][i] = 1;
+    }
+
+    return id;
+}
+
+Matrix mx_slice(Matrix m, size_t top, size_t left, size_t height, size_t width) {
+    // Returns a section of the matrix with given bounds and dimensions
+
+    if (!left || !top) return NULL_MATRIX;
+    if (!width || !height) return NULL_MATRIX;
+    if (top > m.rows || top < 1) return NULL_MATRIX;
+    if (left > m.cols || left < 1) return NULL_MATRIX;
+    if (left + width - 1 > m.cols || top + height - 1 > m.rows) return NULL_MATRIX;
+
+    Matrix slice = mx_zero_init(height, width);
+
+    for (size_t r = 0; r < height; ++r) {
+        mx_fill_row(slice, r + 1, m.entries[top + r - 1] + left - 1);
+    }
+
+    return slice;
+}
+
+void mx_adjust(Matrix m) {
+    // Kills all entries with absolute value less than EPSILON
+
+    if (!m.rows || !m.cols) return;
+
+    for (size_t r = 0; r < m.rows; ++r) {
+        for (size_t c = 0; c < m.cols; ++c) {
+            float entry = m.entries[r][c];
+            if (ABS(entry) < EPSILON) m.entries[r][c] = 0;
+        }
+    }
+}
+
+/* Debug */
+
 void mx_display(Matrix m) {
     // Outputs mediocre visualisation of m
 
     for (size_t r = 0; r < m.rows; ++r) {
         float* row = m.entries[r];
-        for (size_t c = 0; c < m.cols; ++c) printf("%.3f ", row[c]);
+
+        for (size_t c = 0; c < m.cols; ++c) {
+            float entry = row[c];
+            printf("%c%.3f ", entry < 0 ? '\1' : ' ', entry);
+        }
+
         printf("\n");
     }
 }
@@ -152,19 +213,7 @@ bool mx_is_eq(Matrix left, Matrix right) {
     return true;
 }
 
-Matrix mx_identity(size_t size) {
-    // Returns a new identity matrix of given size
-
-    if (!size) return NULL_MATRIX;
-
-    Matrix id = mx_zero_init(size, size);
-
-    for (size_t i = 0; i < size; ++i) {
-        id.entries[i][i] = 1;
-    }
-
-    return id;
-}
+/* Operations  */
 
 Matrix mx_transpose(Matrix m) {
     // Returns the transposed matrix of m
@@ -256,24 +305,6 @@ float mx_trace(Matrix m) {
     return trace;
 }
 
-Matrix mx_slice(Matrix m, size_t top, size_t left, size_t height, size_t width) {
-    // Returns a section of the matrix with given bounds and dimensions
-
-    if (!left || !top) return NULL_MATRIX;
-    if (!width || !height) return NULL_MATRIX;
-    if (top > m.rows || top < 1) return NULL_MATRIX;
-    if (left > m.cols || left < 1) return NULL_MATRIX;
-    if (left + width - 1 > m.cols || top + height - 1 > m.rows) return NULL_MATRIX;
-
-    Matrix slice = mx_zero_init(height, width);
-
-    for (size_t r = 0; r < height; ++r) {
-        mx_fill_row(slice, r + 1, m.entries[top + r - 1] + left - 1);
-    }
-
-    return slice;
-}
-
 static float __sign(size_t n) {
     // (-1)^n
 
@@ -337,7 +368,7 @@ float mx_det(Matrix m) {
 }
 
 static void __row_weighted_add(Matrix m, size_t row, const float* values, float scalar, bool sub) {
-    // Add scalar vector float* to given row of matrix
+    // Add vector float* to given row of matrix, weighted by given scalar
 
     if (!row || row > m.rows) return;
 
@@ -356,6 +387,42 @@ static void __row_mul(Matrix m, size_t row, float a) {
     for (size_t c = 0; c < m.cols; ++c) m.entries[row - 1][c] *= a;
 }
 
+void mx_scalar_mul(Matrix m, float a) {
+    // Multiplies each entry in the matrix by given scalar
+
+    if (!m.rows || !m.cols) return;
+
+    for (size_t r = 0; r < m.rows; ++r) {
+        __row_mul(m, r + 1, a);
+    }
+}
+
+void mx_swap_row(Matrix m, size_t r1, size_t r2) {
+    // Swap rows r1 and r2 of m
+
+    if (!m.rows || !m.cols) return;
+    if (r1 > m.rows || !r1) return;
+    if (r2 > m.rows || !r2) return;
+
+    float* temp = m.entries[r1];
+    m.entries[r1] = m.entries[r2];
+    m.entries[r2] = temp;
+}
+
+void mx_swap_col(Matrix m, size_t c1, size_t c2) {
+    // Swaps columns c1 and c2 of m
+
+    if (!m.rows || !m.cols) return;
+    if (c1 > m.cols || !c1) return;
+    if (c2 > m.cols || !c2) return;
+
+    for (size_t r = 0; r < m.rows; ++r) {
+        float temp = m.entries[r][c1];
+        m.entries[r][c1] = m.entries[r][c2];
+        m.entries[r][c2] = temp;
+    }
+}
+
 static size_t __entry_rank(float* row, size_t size) {
     // Gives index of first non-zero entry in the row, defaulting to size if none
 
@@ -367,6 +434,9 @@ static size_t __entry_rank(float* row, size_t size) {
 }
 
 static void __echelon_row_sort(Matrix m, size_t upper) {
+    // Sorts rows of matrix using index of
+    // leading entry as key. Smaller is higher
+
     size_t rows = m.rows;
     size_t cols = m.cols;
 
@@ -385,13 +455,14 @@ static void __echelon_row_sort(Matrix m, size_t upper) {
 
         if (index == r) continue; // Already in place
 
-        float* best = m.entries[index];
-        m.entries[index] = m.entries[r];
-        m.entries[r] = best;
+        mx_swap_row(m, index, r);
     }
 }
 
 static void __echelon_norm_elim(Matrix m) {
+    // Returns simple echelon form of m
+    // using normalization and elimination
+
     size_t rows = m.rows;
     size_t cols = m.cols;
 
@@ -405,7 +476,7 @@ static void __echelon_norm_elim(Matrix m) {
         float leading = m.entries[r][rank];
         if (!leading) return; // All 0 row
 
-        __row_mul(m, r + 1, 1/leading);
+        __row_mul(m, r + 1, 1/leading); // No 0 divide :)
 
         m.entries[r][rank] = 1; // Kill rounding
 
@@ -437,6 +508,9 @@ Matrix mx_echelon(Matrix m) {
 }
 
 void __echelon_reduced(Matrix m) {
+    // Assumes m is in echelon form and
+    // eliminates entries above leading ones
+
     size_t rows = m.rows;
     size_t cols = m.cols;
 
@@ -486,6 +560,7 @@ bool __linear_identity_check(Matrix m) {
 
 float* linear_solve(Matrix m) {
     // Tries to solve linear equation described by matrix m
+    // using gaussian elimination. Supports m x (m+1) matrix
 
     size_t rows = m.rows;
     size_t cols = m.cols;
@@ -504,5 +579,47 @@ float* linear_solve(Matrix m) {
     mx_free(reduced);
 
     return sol;
+}
+
+Matrix mx_comatrix(Matrix m) {
+    // Computes comatrix of m
+
+    size_t rows = m.rows;
+    size_t cols = m.cols;
+
+    if (!rows || !cols) return NULL_MATRIX;
+    if (rows != cols) return NULL_MATRIX;
+
+    Matrix comatrix = mx_zero_init(rows, cols);
+
+    for (size_t r = 0; r < rows; ++r) {
+        for (size_t c = 0; c < cols; ++c) {
+            Matrix smaller = mx_laplace_cross(m, r + 1, c + 1);
+            comatrix.entries[r][c] = __sign(r + c) * mx_det(smaller);
+            mx_free(smaller);
+        }
+    }
+
+    return comatrix;
+}
+
+Matrix mx_inverse(Matrix m) {
+    // Computes the inverse matrix of m
+    // using com(m)^T / det(m)
+
+    if (!m.rows || !m.cols) return NULL_MATRIX;
+    if (m.rows != m.cols) return NULL_MATRIX;
+
+    float det = mx_det(m);
+    if (!det) return NULL_MATRIX;
+
+    Matrix comatrix = mx_comatrix(m);
+    Matrix transposed = mx_transpose(comatrix);
+
+    mx_scalar_mul(transposed, 1/det);
+
+    mx_free(comatrix);
+
+    return transposed;
 }
 
