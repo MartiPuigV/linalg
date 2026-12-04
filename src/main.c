@@ -4,7 +4,7 @@
 #include "matrix.h"
 
 int main(int argc, char** argv) {
-    size_t size = 11;
+    size_t size = 500;
 
     Matrix m = mx_zero_init(size, size);
 
@@ -21,15 +21,8 @@ int main(int argc, char** argv) {
 
     printf("\n");
 
-    Matrix inv = mx_inverse(m);
+    printf("%f\n", mx_det(m));
 
-    mx_adjust(inv);
-
-    mx_display(inv);
-
-    printf("\n");
-
-    mx_free(inv);
     mx_free(m);
 
     return 0;
