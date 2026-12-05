@@ -2,7 +2,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
 #include <string.h>
 
 /* Struct and typedef */
@@ -29,11 +28,22 @@ Matrix mx_zero_init(size_t rows, size_t cols) {
 
     if (!rows || !cols) return NULL_MATRIX;
 
-    double** entries = malloc(sizeof(float*) * rows);
+    double** entries = malloc(sizeof(double*) * rows);
 
     for (size_t r = 0; r < rows; ++r) {
         entries[r] = calloc(cols, sizeof(double));
     }
+
+    return (Matrix){ rows, cols, entries };
+}
+
+Matrix mx_null_init(size_t rows, size_t cols) {
+    // Returns a matrix of given dimensions
+    // with uninitialized row pointers
+
+    if (!rows || !cols) return NULL_MATRIX;
+
+    double** entries = malloc(sizeof(double*) * rows);
 
     return (Matrix){ rows, cols, entries };
 }
@@ -129,7 +139,7 @@ void mx_adjust(Matrix m) {
     }
 }
 
-static void __row_weighted_add(Matrix m, size_t row, const double* values, float scalar, bool sub) {
+static void __row_weighted_add(Matrix m, size_t row, const double* values, double scalar, bool sub) {
     // Add vector double* to given row of matrix, weighted by given scalar
 
     if (!row || row > m.rows) return;
@@ -245,6 +255,10 @@ void mx_rotate(Matrix m, size_t turns) {
 }
 
 Matrix mx_join_right(Matrix a, Matrix b) {
+    // Combines two matrices with same amount of rows by
+    // extending each row in a with the matching row in b
+    // Returns a third matrix and leaves a and b untouched
+
     if (!a.rows || !a.cols) return NULL_MATRIX;
     if (!b.rows || !b.cols) return NULL_MATRIX;
     if (!a.rows != !b.rows) return NULL_MATRIX;
@@ -260,6 +274,10 @@ Matrix mx_join_right(Matrix a, Matrix b) {
 }
 
 Matrix mx_join_down(Matrix a, Matrix b) {
+    // Combines two matrices with same amount of cols by
+    // extending each column in a with the matching column in b
+    // Returns a third matrix and leaves a and b untouched
+
     if (!a.rows || !a.cols) return NULL_MATRIX;
     if (!b.rows || !b.cols) return NULL_MATRIX;
     if (!a.cols != !b.cols) return NULL_MATRIX;
@@ -377,7 +395,7 @@ Matrix mx_sub(Matrix left, Matrix right) {
     return __mx_sign_add(left, right, 1);
 }
 
-static double __dot_product(const float* a, const float* b, size_t size) {
+static double __dot_product(const double* a, const double* b, size_t size) {
     // Dot product for scalar vectors of type double*
     // Currently unused
 
@@ -393,6 +411,8 @@ static double __dot_product(const float* a, const float* b, size_t size) {
 Matrix mx_mul(Matrix left, Matrix right) {
     // Matrix multiplication (left * right)
 
+    if (!left.rows || !left.cols) return NULL_MATRIX;
+    if (!right.rows || !right.cols) return NULL_MATRIX;
     if (left.cols != right.rows) return NULL_MATRIX;
 
     Matrix res = mx_zero_init(left.rows, right.cols);
@@ -458,6 +478,7 @@ Matrix mx_laplace_cross(Matrix m, size_t row, size_t col) {
 
 static size_t __entry_rank(double* row, size_t size) {
     // Gives index of first non-zero entry in the row, defaulting to size if none
+    // Consider using mx_adjust beforehand
 
     for (size_t i = 0; i < size; ++i) {
         if (row[i]) return i;
@@ -500,19 +521,18 @@ static size_t __echelon_row_sort(Matrix m, size_t upper) {
 static double __echelon_norm_elim(Matrix m) {
     // Modifies m in place to its simple echelon
     // form using normalization and elimination
-    // Returns determinant of m
+    // Returns approximate determinant of m
 
     size_t rows = m.rows;
     size_t cols = m.cols;
 
-    double sign = 1;
+    size_t swaps = 0;
     double product = 1;
 
     for (size_t r = 0; r < rows; ++r) {
         /* Normalize */
 
-        size_t swaps = __echelon_row_sort(m, r);
-        sign *= (swaps % 2) ? -1 : 1;
+        swaps += __echelon_row_sort(m, r);
 
         size_t rank = __entry_rank(m.entries[r], cols);
 
@@ -538,11 +558,11 @@ static double __echelon_norm_elim(Matrix m) {
         }
     }
 
-    return sign * product;
+    return __sign(swaps) * product;
 }
 
 Matrix mx_echelon(Matrix m) {
-    // Returns the echelon form of m
+    // Returns the simple echelon form of m
 
     if (!m.rows || !m.cols) return NULL_MATRIX;
 
@@ -556,6 +576,7 @@ Matrix mx_echelon(Matrix m) {
 void __echelon_reduced(Matrix m) {
     // Assumes m is in echelon form and
     // eliminates entries above leading ones
+    // Modifies m in place to its reduced echelon form
 
     size_t rows = m.rows;
     size_t cols = m.cols;
@@ -577,10 +598,7 @@ void __echelon_reduced(Matrix m) {
 Matrix mx_reduced_echelon(Matrix m) {
     // Returns the reduced echelon form of m
 
-    size_t rows = m.rows;
-    size_t cols = m.cols;
-
-    if (!rows || !cols) return NULL_MATRIX;
+    if (!m.rows || !m.cols) return NULL_MATRIX;
 
     Matrix echelon = mx_echelon(m);
 
@@ -619,7 +637,7 @@ double* linear_solve(Matrix m) {
     Matrix reduced = mx_reduced_echelon(m);
     if (!__linear_identity_check(reduced)) return NULL;
 
-    double* sol = malloc(rows * sizeof(float));
+    double* sol = malloc(rows * sizeof(double));
     for (size_t i = 0; i < rows; ++i) sol[i] = reduced.entries[i][cols - 1];
 
     mx_free(reduced);
@@ -666,7 +684,7 @@ double mx_laplace_det(Matrix m) {
 
 double mx_det(Matrix m) {
     // Computes the determinant of m, given m is square
-    // Uses faster LU decomposition
+    // Uses faster LU decomposition, but is not as accurate
 
     size_t rows = m.rows;
     size_t cols = m.cols;
@@ -678,9 +696,7 @@ double mx_det(Matrix m) {
     }
 
     Matrix copy = mx_copy(m);
-
     double det = __echelon_norm_elim(copy);
-
     mx_free(copy);
 
     return det;
@@ -708,9 +724,9 @@ Matrix mx_comatrix(Matrix m) {
     return comatrix;
 }
 
-Matrix mx_inverse(Matrix m) {
-    // Computes the inverse matrix of m
-    // using com(m)^T / det(m)
+Matrix mx_com_inverse(Matrix m) {
+    // Computes the inverse matrix
+    // of m using com(m)^T / det(m)
 
     if (!m.rows || !m.cols) return NULL_MATRIX;
     if (m.rows != m.cols) return NULL_MATRIX;
@@ -726,5 +742,33 @@ Matrix mx_inverse(Matrix m) {
     mx_free(comatrix);
 
     return transposed;
+}
+
+Matrix mx_inverse(Matrix m) {
+    // Computes the inverse matrix of
+    // m using gaussian elimination
+
+    size_t rows = m.rows;
+    size_t cols = m.cols;
+
+    if (!m.rows || !m.cols) return NULL_MATRIX;
+    if (m.rows != m.cols) return NULL_MATRIX;
+
+    Matrix id = mx_identity(rows);
+    Matrix wide = mx_join_right(m, id);
+    mx_free(id);
+
+    Matrix reduced = mx_reduced_echelon(wide);
+    mx_free(wide);
+
+    Matrix inverse = mx_slice(reduced, 1, cols+1, rows, cols);
+    mx_free(reduced);
+
+    return inverse;
+}
+
+static bool __is_pow2(size_t a) {
+    // I swear i found this on my own
+    return a && !(a & (a-1));
 }
 

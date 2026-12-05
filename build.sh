@@ -1,5 +1,3 @@
-# SDL: `pkg-config --cflags --libs sdl3`
-
 # Only for genius: -Wno-unused-variable
 
 echo "Building something wonderful..."

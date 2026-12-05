@@ -3,25 +3,35 @@
 
 #include "matrix.h"
 
+#define RANDOM true
+#define SIZE 13
+
 int main(int argc, char** argv) {
-    size_t size = 500;
+    Matrix m = mx_zero_init(SIZE, SIZE);
 
-    Matrix m = mx_zero_init(size, size);
+    if (RANDOM) {
+        for (size_t row = 0; row < m.rows; ++row) {
+            for (size_t col = 0; col < m.cols; ++col) {
+                float n = (float)(rand() % 10);
+                if (n < 3) n = 0;
 
-    for (size_t row = 0; row < m.rows; ++row) {
-        for (size_t col = 0; col < m.cols; ++col) {
-            float n = (float)(rand() % 10);
-            if (n < 3) n = 0;
+                mx_set(m, row+1, col+1, n);
+            }
+        }
+    } else {
+        /* Build matrix yourself */
 
-            mx_set(m, row+1, col+1, n);
+        for (size_t i = 0; i < SIZE; ++i) {
+            mx_set(m, i+1, i+1, i+1);
         }
     }
 
-    mx_display(m);
+    mx_display_wolfram(m);
 
     printf("\n");
 
     printf("%f\n", mx_det(m));
+    printf("%f\n", mx_laplace_det(m));
 
     mx_free(m);
 
